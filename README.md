@@ -1,4 +1,4 @@
-# Emma-Zheng-APOE-SUVR-paper-code-availability
+# Code availability and contents
 Original scripts run prior to manuscript edits are in the "machine_learning" and "association_analyses" files. Scripts made with adjustments following request of reviewer are appended with "(reviewer1)". 
 - association_analysis: runs ANOVA, MANOVA, Shapiro-Wilk test, Levene's test, linear regression, nested model comparison, Spearman's correlation, Welch's t-tests, and Cohen's d.
 - machine_learning: runs multinomial logistic regression, linear discriminant analysis, support vector machine, and random forest.
