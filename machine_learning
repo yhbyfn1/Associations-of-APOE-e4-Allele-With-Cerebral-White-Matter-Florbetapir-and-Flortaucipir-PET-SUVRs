@@ -1,0 +1,850 @@
+# ============================================================
+# APOE GENOTYPE, AMYLOID, AND TAU ANALYSIS
+# ============================================================
+# Dataset structure:
+# Column 1 = Subject ID
+# Column 2 = APOE genotype
+#            1 = 2/3
+#            2 = 3/3
+#            3 = 3/4
+#            4 = 4/4
+# Column 3 = Amyloid
+# Column 4 = Tau
+
+# Analyses
+# 1. Data preparation
+# 2. Sample sizes and descriptive statistics
+# 3. ANOVA for Amyloid and Tau
+# 4. MANOVA
+# 5. Multinomial logistic regression
+# 6. Repeated cross-validation
+# 7. LDA classification
+# 8. SVM classification
+# 9. Random Forest classification
+# 10. Four-class model comparison
+# 11. Confusion matrix
+# 12. APOE4 carrier logistic regression
+# 13. APOE4 carrier ML models
+# 14. ROC/AUC analysis
+# 15. APOE4 dosage analysis
+# 16. Publication-style figures
+
+# LOAD PACKAGES
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(nnet)
+library(caret)
+library(e1071)
+library(randomForest)
+library(MASS)
+library(pROC)
+library(kernlab)
+library(readxl)
+
+
+
+# IMPORT EXCEL FILE
+data <- read_excel(file.choose())
+
+colnames(data)[1:4] <- c(
+  "SubjectID",
+  "Genotype_Code",
+  "Amyloid",
+  "Tau"
+)
+
+# View the first few rows
+head(data)
+
+
+# CREATE GENOTYPE, APOE4 STATUS, AND APOE4 DOSAGE VARIABLES
+data <- data %>%
+  mutate(
+    
+    # Four APOE genotype groups
+    # Names are ML-compatible
+    Genotype = factor(
+      Genotype_Code,
+      levels = c(1, 2, 3, 4),
+      labels = c(
+        "APOE23",
+        "APOE33",
+        "APOE34",
+        "APOE44"
+      )
+    ),
+    
+    # APOE4 carrier status
+    APOE4_Status = case_when(
+      Genotype_Code %in% c(1, 2) ~ "NonCarrier",
+      Genotype_Code %in% c(3, 4) ~ "Carrier"
+    ),
+    
+    APOE4_Status = factor(
+      APOE4_Status,
+      levels = c(
+        "NonCarrier",
+        "Carrier"
+      )
+    ),
+    
+    # Number of APOE4 alleles
+    APOE4_Dosage = case_when(
+      Genotype_Code %in% c(1, 2) ~ 0,
+      Genotype_Code == 3 ~ 1,
+      Genotype_Code == 4 ~ 2
+    )
+  )
+
+# INSPECT DATA
+head(data)
+str(data)
+summary(data)
+
+
+
+# SAMPLE SIZE BY APOE GENOTYPE
+cat("\n====================================\n")
+cat("SAMPLE SIZE BY GENOTYPE\n")
+cat("====================================\n")
+
+print(
+  table(data$Genotype)
+)
+
+cat("\nPercent of sample:\n")
+
+print(
+  round(
+    prop.table(table(data$Genotype)) * 100,
+    2
+  )
+)
+
+# SAMPLE SIZE BY APOE4 CARRIER STATUS
+cat("\n====================================\n")
+cat("SAMPLE SIZE BY APOE4 STATUS\n")
+cat("====================================\n")
+
+print(
+  table(data$APOE4_Status)
+)
+
+print(
+  round(
+    prop.table(table(data$APOE4_Status)) * 100,
+    2
+  )
+)
+
+
+# DESCRIPTIVE STATISTICS BY GENOTYPE
+descriptive_stats <- data %>%
+  group_by(Genotype) %>%
+  summarise(
+    
+    N = sum(
+      complete.cases(Amyloid, Tau)
+    ),
+    
+    Amyloid_Mean = mean(
+      Amyloid,
+      na.rm = TRUE
+    ),
+    
+    Amyloid_SD = sd(
+      Amyloid,
+      na.rm = TRUE
+    ),
+    
+    Tau_Mean = mean(
+      Tau,
+      na.rm = TRUE
+    ),
+    
+    Tau_SD = sd(
+      Tau,
+      na.rm = TRUE
+    ),
+    
+    .groups = "drop"
+  )
+
+cat("\n====================================\n")
+cat("DESCRIPTIVE STATISTICS BY GENOTYPE\n")
+cat("====================================\n")
+
+print(descriptive_stats)
+
+
+# DESCRIPTIVE STATISTICS BY APOE4 CARRIER STATUS
+carrier_stats <- data %>%
+  group_by(APOE4_Status) %>%
+  summarise(
+    
+    N = sum(
+      complete.cases(Amyloid, Tau)
+    ),
+    
+    Amyloid_Mean = mean(
+      Amyloid,
+      na.rm = TRUE
+    ),
+    
+    Amyloid_SD = sd(
+      Amyloid,
+      na.rm = TRUE
+    ),
+    
+    Tau_Mean = mean(
+      Tau,
+      na.rm = TRUE
+    ),
+    
+    Tau_SD = sd(
+      Tau,
+      na.rm = TRUE
+    ),
+    
+    .groups = "drop"
+  )
+
+cat("\n====================================\n")
+cat("DESCRIPTIVE STATISTICS BY APOE4 STATUS\n")
+cat("====================================\n")
+
+print(carrier_stats)
+
+
+
+# ANOVA: AMYLOID BY APOE GENOTYPE
+amyloid_anova <- aov(
+  Amyloid ~ Genotype,
+  data = data
+)
+
+cat("\n====================================\n")
+cat("ANOVA: AMYLOID ~ GENOTYPE\n")
+cat("====================================\n")
+
+print(
+  summary(amyloid_anova)
+)
+
+
+# TUKEY POST-HOC: AMYLOID
+cat("\n====================================\n")
+cat("TUKEY POST-HOC: AMYLOID\n")
+cat("====================================\n")
+
+print(
+  TukeyHSD(amyloid_anova)
+)
+
+# ANOVA: TAU BY APOE GENOTYPE
+tau_anova <- aov(
+  Tau ~ Genotype,
+  data = data
+)
+
+cat("\n====================================\n")
+cat("ANOVA: TAU ~ GENOTYPE\n")
+cat("====================================\n")
+
+print(
+  summary(tau_anova)
+)
+
+# TUKEY POST-HOC: TAU
+cat("\n====================================\n")
+cat("TUKEY POST-HOC: TAU\n")
+cat("====================================\n")
+
+print(
+  TukeyHSD(tau_anova)
+)
+
+# MANOVA
+manova_model <- manova(
+  cbind(
+    Amyloid,
+    Tau
+  ) ~ Genotype,
+  data = data
+)
+
+cat("\n====================================\n")
+cat("MANOVA: AMYLOID + TAU ~ GENOTYPE\n")
+cat("====================================\n")
+
+print(
+  summary(
+    manova_model,
+    test = "Pillai"
+  )
+)
+
+cat("\nIndividual ANOVA results from MANOVA:\n")
+
+print(
+  summary.aov(manova_model)
+)
+
+
+
+# FIGURE: AMYLOID VS TAU BY APOE GENOTYPE
+genotype_plot <- ggplot(
+  data,
+  aes(
+    x = Amyloid,
+    y = Tau,
+    color = Genotype,
+    shape = Genotype
+  )
+) +
+  
+  geom_point(
+    size = 3,
+    alpha = 0.8
+  ) +
+  
+  stat_ellipse(
+    aes(
+      group = Genotype
+    ),
+    type = "norm",
+    level = 0.95,
+    linewidth = 1
+  ) +
+  
+  scale_color_manual(
+    values = c(
+      "2/3" = "#4F81BD",
+      "3/3" = "#000000",
+      "3/4" = "#C0504D",
+      "4/4" = "#F1C40F"
+    )
+  ) +
+  
+  labs(
+    title = "Amyloid and Tau Profiles Across APOE Genotypes",
+    x = "Amyloid",
+    y = "Tau",
+    color = "APOE Genotype",
+    shape = "APOE Genotype"
+  ) +
+  
+  theme_classic(
+    base_size = 14
+  ) +
+  
+  theme(
+    
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5,
+      size = 16
+    ),
+    
+    axis.title = element_text(
+      face = "bold"
+    ),
+    
+    legend.title = element_text(
+      face = "bold"
+    )
+  )
+
+print(genotype_plot)
+
+
+# MULTINOMIAL LOGISTIC REGRESSION
+multinom_model <- multinom(
+  Genotype ~ Amyloid + Tau,
+  data = data,
+  trace = FALSE
+)
+
+cat("\n====================================\n")
+cat("MULTINOMIAL LOGISTIC REGRESSION\n")
+cat("====================================\n")
+
+print(
+  summary(multinom_model)
+)
+
+#MULTINOMIAL REGRESSION P-VALUES
+coef_multinom <-
+  summary(multinom_model)$coefficients
+
+se_multinom <-
+  summary(multinom_model)$standard.errors
+
+z_values <-
+  coef_multinom / se_multinom
+
+p_values <-
+  2 * (
+    1 - pnorm(
+      abs(z_values)
+    )
+  )
+
+cat("\nMultinomial coefficients:\n")
+print(coef_multinom)
+
+cat("\nStandard errors:\n")
+print(se_multinom)
+
+cat("\nZ values:\n")
+print(z_values)
+
+cat("\nP values:\n")
+print(p_values)
+
+
+
+# MULTINOMIAL ODDS RATIOS
+multinom_odds_ratios <-
+  exp(
+    coef(multinom_model)
+  )
+
+cat("\nMultinomial Odds Ratios:\n")
+
+print(
+  multinom_odds_ratios
+)
+
+# CREATE CLEAN MACHINE LEARNING DATASET
+ml_data <- data %>%
+  dplyr::select(
+    Genotype,
+    APOE4_Status,
+    APOE4_Dosage,
+    Amyloid,
+    Tau
+  ) %>%
+  na.omit()
+
+
+
+# CHECK CLASS DISTRIBUTION
+cat("\n====================================\n")
+cat("ML CLASS DISTRIBUTION\n")
+cat("====================================\n")
+
+print(
+  table(ml_data$Genotype)
+)
+
+# MAJORITY-CLASS BASELINE ACCURACY
+genotype_counts <-
+  table(
+    ml_data$Genotype
+  )
+
+majority_accuracy <-
+  max(genotype_counts) /
+  sum(genotype_counts)
+
+cat("\nMajority-class baseline accuracy:\n")
+
+print(
+  majority_accuracy
+)
+
+cat("\nPercent:\n")
+
+print(
+  majority_accuracy * 100
+)
+
+
+# REPEATED CROSS-VALIDATION SETTINGS
+set.seed(123)
+
+cv_control <- trainControl(
+  
+  method = "repeatedcv",
+  
+  number = 5,
+  
+  repeats = 10,
+  
+  classProbs = TRUE,
+  
+  savePredictions = "final",
+  
+  allowParallel = TRUE
+)
+
+
+# ML MODEL 1 -> MULTINOMIAL LOGISTIC REGRESSION
+set.seed(123)
+
+multinom_cv <- train(
+  
+  Genotype ~ Amyloid + Tau,
+  
+  data = ml_data,
+  
+  method = "multinom",
+  
+  preProcess = c(
+    "center",
+    "scale"
+  ),
+  
+  trControl = cv_control,
+  
+  metric = "Accuracy",
+  
+  trace = FALSE
+)
+
+cat("\n====================================\n")
+cat("CROSS-VALIDATED MULTINOMIAL MODEL\n")
+cat("====================================\n")
+
+print(multinom_cv)
+
+
+# ML Model 2 LINEAR DISCRIMINANT ANALYSIS
+set.seed(123)
+
+lda_model <- train(
+  
+  Genotype ~ Amyloid + Tau,
+  
+  data = ml_data,
+  
+  method = "lda",
+  
+  preProcess = c(
+    "center",
+    "scale"
+  ),
+  
+  trControl = cv_control,
+  
+  metric = "Accuracy"
+)
+
+cat("\n====================================\n")
+cat("LDA MODEL\n")
+cat("====================================\n")
+
+print(lda_model)
+
+# ML MODEL 3 -> SUPPORT VECTOR MACHINE
+set.seed(123)
+
+svm_model <- train(
+  
+  Genotype ~ Amyloid + Tau,
+  
+  data = ml_data,
+  
+  method = "svmRadial",
+  
+  preProcess = c(
+    "center",
+    "scale"
+  ),
+  
+  tuneLength = 10,
+  
+  trControl = cv_control,
+  
+  metric = "Accuracy"
+)
+
+cat("\n====================================\n")
+cat("SVM MODEL\n")
+cat("====================================\n")
+
+print(svm_model)
+
+cat("\nBest SVM tuning parameters:\n")
+
+print(
+  svm_model$bestTune
+)
+
+# PLOT SVM TUNING RESULTS
+plot(
+  svm_model,
+  main = "SVM Tuning Performance"
+)
+
+
+
+# ML Model 4: RANDOM FOREST
+set.seed(123)
+
+rf_model <- train(
+  
+  Genotype ~ Amyloid + Tau,
+  
+  data = ml_data,
+  
+  method = "rf",
+  
+  tuneLength = 5,
+  
+  trControl = cv_control,
+  
+  metric = "Accuracy",
+  
+  importance = TRUE
+)
+
+cat("\n====================================\n")
+cat("RANDOM FOREST MODEL\n")
+cat("====================================\n")
+
+print(rf_model)
+
+
+# RANDOM FOREST VARIABLE IMPORTANCE
+rf_importance <-
+  varImp(rf_model)
+
+print(
+  rf_importance
+)
+
+plot(
+  rf_importance,
+  main = "Predictor Importance for APOE Genotype Classification"
+)
+
+# COMPARE FOUR-CLASS MODELS
+model_results <- resamples(
+  
+  list(
+    
+    Multinomial = multinom_cv,
+    
+    LDA = lda_model,
+    
+    SVM = svm_model,
+    
+    RandomForest = rf_model
+  )
+)
+
+cat("\n====================================\n")
+cat("MODEL COMPARISON\n")
+cat("====================================\n")
+
+print(
+  summary(model_results)
+)
+
+
+#  MODEL ACCURACY BOXPLOT
+bwplot(
+  model_results,
+  metric = "Accuracy",
+  main = "Cross-Validated Accuracy Across Models"
+)
+
+
+
+# MODEL ACCURACY DOTPLOT
+# ------------------------------------------------------------------
+# Passing lwd= directly to dotplot() had no visible effect in this
+# caret/lattice version, so line thickness is set globally instead
+# via lattice's theme system (trellis.par.set) immediately before
+# the plot is drawn. "plot.line" and "superpose.line" both control
+# line-width settings that lattice panel functions fall back to
+# when no other value is given -- setting both covers dotplot's
+# confidence-interval segments regardless of which one it actually
+# reads internally.
+lattice::trellis.par.set(
+  plot.line = list(lwd = 3),
+  superpose.line = list(lwd = 3)
+)
+
+dotplot(
+  model_results,
+  metric = "Accuracy",
+  main = "APOE Genotype Classification Model Comparison"
+)
+
+
+# FOUR-CLASS RESULTS TABLE
+results_table <- data.frame(
+  
+  Model = c(
+    "Multinomial Logistic Regression",
+    "LDA",
+    "SVM",
+    "Random Forest"
+  ),
+  
+  Accuracy = c(
+    
+    max(
+      multinom_cv$results$Accuracy
+    ),
+    
+    max(
+      lda_model$results$Accuracy
+    ),
+    
+    max(
+      svm_model$results$Accuracy
+    ),
+    
+    max(
+      rf_model$results$Accuracy
+    )
+  ),
+  
+  Kappa = c(
+    
+    max(
+      multinom_cv$results$Kappa
+    ),
+    
+    max(
+      lda_model$results$Kappa
+    ),
+    
+    max(
+      svm_model$results$Kappa
+    ),
+    
+    max(
+      rf_model$results$Kappa
+    )
+  )
+)
+
+cat("\n====================================\n")
+cat("FOUR-CLASS MODEL RESULTS TABLE\n")
+cat("====================================\n")
+
+print(
+  results_table
+)
+
+# EXTRACT BEST SVM PREDICTIONS
+best_sigma <-
+  svm_model$bestTune$sigma
+
+best_C <-
+  svm_model$bestTune$C
+
+svm_best_predictions <- svm_model$pred %>%
+  
+  filter(
+    
+    sigma == best_sigma,
+    
+    C == best_C
+  )
+
+
+# SVM CONFUSION MATRIX
+svm_confusion <- confusionMatrix(
+  
+  svm_best_predictions$pred,
+  
+  svm_best_predictions$obs
+)
+
+cat("\n====================================\n")
+cat("SVM CONFUSION MATRIX\n")
+cat("====================================\n")
+
+print(
+  svm_confusion
+)
+
+cat("\nOverall SVM statistics:\n")
+
+print(
+  svm_confusion$overall
+)
+
+cat("\nClass-specific SVM statistics:\n")
+
+print(
+  svm_confusion$byClass
+)
+
+
+
+#SVM CONFUSION MATRIX
+cm_table <- as.data.frame(
+  
+  table(
+    
+    Actual =
+      svm_best_predictions$obs,
+    
+    Predicted =
+      svm_best_predictions$pred
+  )
+)
+
+confusion_plot <- ggplot(
+  
+  cm_table,
+  
+  aes(
+    x = Predicted,
+    y = Actual,
+    fill = Freq
+  )
+) +
+  
+  geom_tile(
+    color = "white"
+  ) +
+  
+  geom_text(
+    aes(label = Freq),
+    size = 6
+  ) +
+  
+  labs(
+    
+    title = "SVM Confusion Matrix",
+    
+    subtitle =
+      "Prediction of APOE Genotype from Amyloid and Tau",
+    
+    x =
+      "Predicted APOE Genotype",
+    
+    y =
+      "Actual APOE Genotype",
+    
+    fill = "N"
+  ) +
+  
+  theme_classic(
+    base_size = 14
+  ) +
+  
+  theme(
+    
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    
+    plot.subtitle = element_text(
+      hjust = 0.5
+    )
+  )
+
+print(
+  confusion_plot
+)
